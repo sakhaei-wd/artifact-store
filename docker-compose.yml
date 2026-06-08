@@ -1,0 +1,87 @@
+version: "3.9"
+
+# artifact-store — local development environment
+#
+# Services:
+#   minio       — MinIO S3-compatible object storage (API: 9000, Console: 9001)
+#   createbuckets — One-shot container that creates the artifact bucket on startup
+#
+# Quick start:
+#   docker compose up -d
+#   docker compose run --rm app ping
+
+services:
+  # ─── MinIO ────────────────────────────────────────────────────────────────
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: artifact-store-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ACCESS_KEY:-minioadmin}"
+      MINIO_ROOT_PASSWORD: "${MINIO_SECRET_KEY:-minioadmin}"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # Web console
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  # ─── Bucket initialisation ────────────────────────────────────────────────
+  # This one-shot container waits for MinIO to be healthy, then creates the
+  # bucket defined in MINIO_BUCKET (default: "artifacts").
+  createbuckets:
+    image: quay.io/minio/mc:latest
+    container_name: artifact-store-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:-minioadmin}"
+      MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:-minioadmin}"
+      MINIO_BUCKET: "${MINIO_BUCKET:-artifacts}"
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $${MINIO_ACCESS_KEY} $${MINIO_SECRET_KEY};
+      mc mb --ignore-existing local/$${MINIO_BUCKET};
+      mc anonymous set download local/$${MINIO_BUCKET};
+      echo 'Bucket $${MINIO_BUCKET} is ready';
+      exit 0;
+      "
+
+  # ─── artifact-store application ───────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: final
+    container_name: artifact-store-app
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ENDPOINT: "minio:9000"
+      MINIO_ACCESS_KEY: "${MINIO_ACCESS_KEY:-minioadmin}"
+      MINIO_SECRET_KEY: "${MINIO_SECRET_KEY:-minioadmin}"
+      MINIO_BUCKET: "${MINIO_BUCKET:-artifacts}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      ARTIFACT_STORE_CONFIG: "/etc/artifact-store/config.yaml"
+    volumes:
+      - ./config.yaml:/etc/artifact-store/config.yaml:ro
+      # Mount a local directory to the container for artifact access
+      - ./artifacts:/artifacts:ro
+    # The app is a CLI — override the command when running:
+    #   docker compose run --rm app upload /artifacts/myfile.deb
+    entrypoint: ["/artifact-store"]
+    command: ["--help"]
+    profiles:
+      - app   # Only start explicitly: docker compose --profile app up app
+
+volumes:
+  minio_data:
+    driver: local

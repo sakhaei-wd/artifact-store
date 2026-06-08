@@ -1,0 +1,56 @@
+# artifact-store configuration file
+# All storage credentials can be overridden using environment variables:
+#   MINIO_ENDPOINT, MINIO_ACCESS_KEY, MINIO_SECRET_KEY, MINIO_BUCKET, LOG_LEVEL
+
+app:
+  name: artifact-store
+  version: "1.0.0"
+
+storage:
+  # MinIO server endpoint (host:port). No scheme — use use_ssl to enable TLS.
+  endpoint: "localhost:9000"
+
+  # MinIO access credentials.
+  # For production, prefer environment variables over embedding secrets in config files.
+  access_key_id: "minioadmin"
+  secret_access_key: "minioadmin"
+
+  # Name of the bucket that will hold all artifacts.
+  bucket_name: "artifacts"
+
+  # S3 region. Use "us-east-1" for standalone MinIO deployments.
+  region: "us-east-1"
+
+  # Set to true when connecting to MinIO over HTTPS.
+  use_ssl: false
+
+upload:
+  # Maximum allowed file size in bytes. Default: 512 MiB (536870912).
+  max_file_size_bytes: 536870912
+
+  # Whitelist of permitted Linux artifact file extensions.
+  # Compound extensions (e.g. .tar.gz) are supported.
+  allowed_extensions:
+    - ".bin"
+    - ".deb"
+    - ".rpm"
+    - ".tar.gz"
+    - ".tar.xz"
+    - ".tar.bz2"
+    - ".zip"
+    - ".AppImage"
+    - ".log"
+    - ".sh"
+    - ".iso"
+    - ".so"
+
+  # Number of parallel goroutines for batch-upload operations.
+  # Increase for higher throughput on fast networks; decrease for low-memory hosts.
+  concurrent_workers: 4
+
+log:
+  # Minimum log level. One of: debug, info, warn, error.
+  level: "info"
+
+  # Output format. Use "json" for structured log ingestion; "console" for readability.
+  format: "console"
